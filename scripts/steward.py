@@ -25,6 +25,7 @@ from steward_style import normalize_asset_map, parse_style, parse_terms_csv
 from steward_unify import harmonize, infer_and_complete, _parse_viewbox, _safe_ident
 from steward_audit import original_fingerprint, verify_series
 from steward_compose import compose_svg
+from steward_prompts import build_prompt_bundle
 
 VERSION = "1.0.0"
 
@@ -585,6 +586,7 @@ def run_pipeline(input_dir, out_dir, work_dir, case_path=None, prior_config=None
         fig["nodes"] = []  # infer_and_complete now computes semantic records
 
     style, report = harmonize(figures, style, asset_ctx=ctx, term_rules=parsed_terms.get("rules") or [], prior=bool(prior))
+    prompt_info = build_prompt_bundle(out_dir, style, report, figures, case_id)
     # Freeze provenance and reuse block after resolution.
     style["reuse_protocol"] = {
         "add_or_replace": "python3 <skill>/scripts/steward.py run --input <new-case> --out <new-output> --work <new-work> --prior-config <old-output>/style_config.json --prior-assets-map <old-output>/asset_mapping.json",
@@ -775,6 +777,10 @@ def run_pipeline(input_dir, out_dir, work_dir, case_path=None, prior_config=None
     result["verification"] = verify_rel
     result["changes"] = "changes.json"
     result["report"] = "report.md"
+    result["prompts"] = prompt_info
+    result["image_model_usage"] = {"used": False, "mode": "deterministic-svg-dom",
+                                   "protocol": "Prompt pack exported for optional platform image tools; bundled scripts made no external image-model request.",
+                                   "prompt_pack": prompt_info["prompt_pack"]}
     result["summary"] = summary
     result["reusable_config"] = {"style": config_rel, "assets": mapping_rel, "prior_config_flag": "--prior-config", "prior_assets_flag": "--prior-assets-map"}
     result["outputs"] = {"svgs": [f["svg"] for f in fig_infos], "png_previews": [f["png"] for f in fig_infos],

@@ -44,7 +44,7 @@ python3 "$SK/scripts/steward.py" run \
 | 术语（条件） | `TermRewriter` | 仅显式别名→规范词；最长优先、ASCII 词边界、保护已经是规范词的文本。仅改文本节点，不碰 id、class、`data-label`。 |
 | 素材（有映射时） | `steward_unify.py` | 读取给定 SVG 的几何；每个输出图自包含 `<symbol id="stwd-asset-…">`，内部 id/class/`url(#…)` 加前缀防碰撞；在该节点的图标容器放一个 `<use data-asset-ref="…">`。按底色选统一的高对比前景（中深色底用白图标，浅色底用深色）。 |
 | 统一展层 | `steward_unify.py` | 只对白名单展示属性写属性值及内联声明以压过普通 CSS：背景、节点主形填充、已有描边颜色/线宽、已有 `rect` 圆角、文字字体族/字号层级/文字色、高对比节点前景、连接线描边与宽度、图例色块。`fill="none"` 保留。 |
-| 导出与预览 | `steward.py`, `steward_png.py` | 写原生可编辑 SVG、Pillow 2× 超采样 PNG、`style_config.json`、`asset_mapping.json`、`changes.json`、`verification.json`、`report.md`、`result.json`；按案例合同物化指定路径。 |
+| 导出与预览 | `steward.py`, `steward_png.py`, `steward_prompts.py` | 写原生可编辑 SVG、Pillow 2× 超采样 PNG（含定位 tspan、可选箭头三角形近似）、`style_config.json`、`asset_mapping.json`、`changes.json`、`verification.json`、`report.md`、`result.json`、`prompts/` 风格锁定提示词包；按案例合同物化指定路径。 |
 | 读回核验 | `steward_audit.py` | 重新打开落盘文件，核验 XML、ID 唯一、文本多重集、几何指纹、节点/类型、实际类型填充、字体、声明色词表、素材实例和 PNG 结构。 |
 
 **首选直接运行一条命令**，不要先把同一工作拆成多轮重复请求。命令打印简明运行 JSON；退出码 `0` 包含 `success` 或如实降级的 `partial`，`2` 表示核验失败，`1` 表示输入/运行异常。必须读取 `status`、`verification`、`contract`、`warnings`，不能只看退出码。
@@ -113,6 +113,8 @@ python3 "$SK/scripts/steward.py" reuse --input /new-input --out /new-output --wo
 ## 5. 何时使用生图模型
 
 **默认不调用扩散重绘。** 含精确文字、化学式、上下标、测量值和拓扑的 SVG 若整图交给生图模型，很容易悄悄改字或改节点；确定性原生 DOM 路线更可核验。对于纯插画/照片底图或必须从文字描述新画位图的场景，才按 [IMAGE_MODEL_LANE.md](references/IMAGE_MODEL_LANE.md) 的可选协议调用平台实际可用的生图模型；本包不自带凭据或联网图像客户端，也不声称在本地执行过生图请求。生图产物若出现在输出中，须在结果里如实标明使用了模型及其来源。
+
+`run` 已自动导出 `prompts/series_style_brief.md`、`prompts/<figure>.prompt.md` 与 `prompts/prompt_pack.json`，其中颜色角色、类型色、字体层级、线宽、圆角、必保留标签及 `style_lock_sha256` 均来自当前落盘结果。若执行 Agent 的宿主确实暴露生图工具且任务需要位图插画，可把对应 `positive`/`negative` 与参考文件交给该工具，将候选写到 `/app/work/generated/` 后人工/脚本复核；不存在工具或纯矢量任务就跳过，`result.json.image_model_usage.used` 保持 `false`。
 
 ## 6. 明确不处理的情况
 

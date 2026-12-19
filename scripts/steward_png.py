@@ -282,7 +282,8 @@ class PreviewRenderer:
         st = dict(inherited)
         # Palette is inherited; values on this node override.
         for prop in ("fill", "stroke", "color", "font-family", "font-size", "font-weight",
-                     "text-anchor", "stroke-linecap", "stroke-linejoin", "visibility"):
+                     "text-anchor", "stroke-linecap", "stroke-linejoin", "visibility",
+                     "marker-start", "marker-mid", "marker-end", "stroke-dasharray"):
             v = self.casc.own(el, prop)
             if v is not None:
                 st[prop] = v
@@ -367,6 +368,44 @@ class PreviewRenderer:
             except Exception:
                 pass
 
+    def _draw_text_runs(self, el, m, inherited):
+        """Draw outer text and positioned tspan runs separately (multi-line labels)."""
+        parent_st = self._state(el, inherited)
+        if str(parent_st.get("visibility", "visible")) in ("hidden", "collapse"):
+            return
+        spans = [ch for ch in list(el) if local(ch.tag) == "tspan"]
+        if not spans:
+            if (el.text or "").strip():
+                self._draw_text(el, m, inherited)
+            return
+        # Outer text before the first tspan (if any).
+        if (el.text or "").strip():
+            self._draw_text(el, m, inherited)
+        for sp in spans:
+            if (sp.text or "").strip():
+                self._draw_text(sp, m, parent_st)
+            if (sp.tail or "").strip():
+                # Tail runs sit after the last positioned span; approximate at
+                # the parent anchor. Real scientific labels rarely use tails.
+                proxy = ET.Element("{%s}text" % sp.tag.split("}")[0].strip("{"), dict(el.attrib))
+                proxy.text = sp.tail
+                self._draw_text(proxy, m, inherited)
+
+    def _arrow(self, pts, color, scale, at_end=True):
+        """Approximate SVG marker-end/marker-start as a filled triangle."""
+        if not color or len(pts) < 2:
+            return
+        p_prev, p_tip = (pts[-2], pts[-1]) if at_end else (pts[1], pts[0])
+        dx, dy = p_tip[0] - p_prev[0], p_tip[1] - p_prev[1]
+        norm = math.hypot(dx, dy)
+        if norm < 1e-6:
+            return
+        ux, uy = dx / norm, dy / norm
+        size = max(6.0, min(18.0, 10.0 * scale))
+        bx, by = p_tip[0] - ux * size, p_tip[1] - uy * size
+        px, py = -uy * size * 0.43, ux * size * 0.43
+        self.draw.polygon([p_tip, (bx + px, by + py), (bx - px, by - py)], fill=color)
+
     def _draw_shape(self, el, tag, m, st):
         opacity = float(st.get("opacity", 1) or 1)
         fill = self._paint(st.get("fill", "#000000" if tag not in ("line", "polyline") else "none"),
@@ -410,6 +449,10 @@ class PreviewRenderer:
             p1 = _apply(m, _f(el, "x1", 0), _f(el, "y1", 0)); p2 = _apply(m, _f(el, "x2", 0), _f(el, "y2", 0))
             if stroke:
                 self.draw.line([p1, p2], fill=stroke, width=sw)
+                if str(st.get("marker-end", "none")).lower() not in ("none", ""):
+                    self._arrow([p1, p2], stroke, math.sqrt(abs(m[0] * m[3] - m[1] * m[2])), True)
+                if str(st.get("marker-start", "none")).lower() not in ("none", ""):
+                    self._arrow([p1, p2], stroke, math.sqrt(abs(m[0] * m[3] - m[1] * m[2])), False)
         elif tag in ("polyline", "polygon"):
             vals = [float(x) for x in re.findall(r"[-+]?(?:\d+\.?\d*|\.\d+)", el.get("points", ""))]
             pts = [_apply(m, vals[i], vals[i + 1]) for i in range(0, len(vals) - 1, 2)]
@@ -419,6 +462,8 @@ class PreviewRenderer:
                 self.draw.polygon(pts, fill=fill)
             if stroke:
                 self.draw.line(pts + ([pts[0]] if tag == "polygon" else []), fill=stroke, width=sw, joint="curve")
+                if str(st.get("marker-end", "none")).lower() not in ("none", ""):
+                    self._arrow(pts, stroke, math.sqrt(abs(m[0] * m[3] - m[1] * m[2])), True)
         elif tag == "path":
             for pts, closed in _path_subpaths(el.get("d", "")):
                 mapped = [_apply(m, x, y) for x, y in pts]
@@ -428,6 +473,8 @@ class PreviewRenderer:
                     self.draw.polygon(mapped, fill=fill)
                 if stroke:
                     self.draw.line(mapped, fill=stroke, width=sw, joint="curve")
+                    if str(st.get("marker-end", "none")).lower() not in ("none", ""):
+                        self._arrow(mapped, stroke, math.sqrt(abs(m[0] * m[3] - m[1] * m[2])), True)
 
     def draw_node(self, el, m, inherited, depth=0):
         if depth > 80 or not isinstance(el.tag, str):
@@ -469,7 +516,7 @@ class PreviewRenderer:
             self._draw_shape(el, tag, mm, st)
         elif tag == "text":
             # Render outer text once; all tspans contribute through itertext().
-            self._draw_text(el, mm, inherited)
+            self._draw_text_runs(el, mm, inherited)
         if tag not in ("text",) and not (tag == "use"):
             for ch in list(el):
                 self.draw_node(ch, mm, st, depth + 1)

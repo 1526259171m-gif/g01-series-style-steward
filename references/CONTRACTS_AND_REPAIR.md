@@ -71,6 +71,8 @@
 
 磁盘上同时写 `style_config.json` 及别名 `style_spec.json`/`style_guide.json`，`asset_mapping.json` 及别名 `asset_map.json`/`assets_map_resolved.json`；每张图记录含 `id/figure_id/name/svg/file/svg_path/png/preview/png_path/sha256/source/source_svg/source_sha256/operation/composed`，方便不同下游命名约定直接读取。若合同把 `status` 声明为枚举，`result.json.status` 会选兼容的枚举值（成功优先 `success`，否则 `ok`/`completed` 等），内部运行状态与摘要仍保持真实结果。
 
+每次 `run` 还输出 `prompts/series_style_brief.md`、逐图 `prompts/<stem>.prompt.md` 与 `prompts/prompt_pack.json`。它们是最终令牌（含 `style_config.json.style_lock_sha256`）和语义节点的文本投影，供确有生图工具时按 [IMAGE_MODEL_LANE.md](IMAGE_MODEL_LANE.md) 使用；生成本身不等于调用模型，结果中的 `image_model_usage.used` 由实际调用决定。
+
 合同识别：
 
 - 字段列表：`output_contract: ["figures","style_spec","asset_map","verification","summary"]`；

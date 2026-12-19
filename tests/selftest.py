@@ -272,6 +272,9 @@ def main():
         cfg1 = read_out(out1, "style_config.json"); r1 = read_out(out1)
         check(cfg1["objects"]["types"] == {"sample": TARGET[0], "device": TARGET[1]}, "case1: type->palette order locked", errors)
         check(cfg1["typography"]["font_family"] == TYPEFACE, "case1: font token from reference", errors)
+        check((out1 / "prompts" / "series_style_brief.md").is_file() and (out1 / "prompts" / "prompt_pack.json").is_file()
+              and r1.get("prompts", {}).get("style_lock_sha256") == cfg1.get("style_lock_sha256")
+              and r1.get("image_model_usage", {}).get("used") is False, "case1: prompt pack/style lock exported; no image-model call falsely claimed", errors)
         check(cfg1["stroke"]["node_width"] == 1.4 and cfg1["stroke"]["connector_width"] == 1.4 and cfg1["stroke"]["thin_width"] == 0.9, "case1: stroke hierarchy extracted", errors)
         check(cfg1["objects"]["radius"] == 12.0, "case1: radius token extracted", errors)
         for fid in ("series_a", "series_b"):

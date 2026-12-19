@@ -864,7 +864,9 @@ def harmonize(figures, style, asset_ctx=None, term_rules=None, prior=False):
                         cnt += _recolor_subtree(target, fg, casc)
                 if cnt:
                     log_change("icon", label, "ink", "original icon ink", fg, "on-node pictogram foreground")
-            report["nodes"].append({"figure": fig["name"], "node_id": label, "type": rec["type"],
+            report["nodes"].append({"figure": fig["name"], "node_id": label,
+                                    "label": group.get("data-label") or next(("".join(t.itertext()).strip() for t in walk(group) if local(t.tag) == "text"), label),
+                                    "type": rec["type"],
                                     "original_fill": rec["old_fill"], "final_fill": target_fill,
                                     "asset_id": rec.get("resolved_asset_id") if rec.get("asset_placed") else None})
 
