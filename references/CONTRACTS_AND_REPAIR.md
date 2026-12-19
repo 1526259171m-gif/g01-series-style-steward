@@ -15,7 +15,7 @@
 
 `discover()` 在输入目录内寻找：
 
-- 图稿：`case.json.figures` 中的字符串/对象（`source_svg`, `source`, `svg`, `file`, `path` 等别名）；若没有声明则取非素材的 `.svg`。
+- 图稿：`case.json.figures` 中的字符串/对象（`source_svg`, `source`, `svg`, `file`, `path` 等别名）；若没有声明则取非素材的 `.svg`。对象也可只有 `spec`/`specification`/`figure_spec`（JSON 文件或内联 dict），或位于 `add_figures`/`new_figures`/`added_figures`/`replacements`/`additions`。仅有 `spec` 时，`steward_compose.py` 用 `objects/nodes/panels`（`id/node_id`, `type/object_type`, `label/name/text`, `asset/asset_id`, 可选 `sublabel`, `x/y/width/height`, `rx/radius`）及可选 `connectors/edges`（`from/to`）生成新图；标题/面板号/图注取 `title/panel/caption`。新图与输入 SVG 一样经过统一的类型着色、字体、资产 symbol 插入与读回核验。
 - 参考：`style`, `style_config`, `style_spec`, `style_file`, `style_path`, `style_json`, `reference_style`，或唯一的 `style.json`。
 - 素材映射：`assets_map`, `asset_map`, `asset_mapping` 或 `assets_map.json`。
 - 术语：`terms`, `terms_csv`, `terminology`, `glossary` 或 `terms.csv`。
@@ -40,7 +40,7 @@
 
 另外支持：
 
-- 顶层 `palette`/`categorical` 的颜色列表，或 `fonts.family` + `fonts.sizes`；
+- 顶层 `palette`/`categorical` 的颜色列表，或 `fonts.family` + `fonts.sizes`；`palette: {"sample":"#…","device":"#…"}`、`categories/category_colors/object_types/type_colors` 的名字→颜色表，或 `color_map` 中非十六进制键（如 `control→#abcdef`）都视为显式对象类型色；全十六进制 `color_map` 才是旧色→新色；
 - `stroke_widths`/`widths` 列表，或 `stroke.node_width`、`stroke.connector_width`、`stroke.thin_width`；
 - `title_color`、`primary_color`、`node_stroke`、`connector_color`、`text_color` 等角色别名；
 - `color_map`/`color_mapping` 的旧色→新色映射；
@@ -68,6 +68,8 @@
 ## 5. `result.json` 与 `output_contract`
 
 标准结果总含：`case_id`, `status`, `ok`, `figures`, `unified_svgs`, `png_previews`, `style_config`, `asset_mapping`, `verification`, `summary`, `limitations`, `uncertainty`, `reusable_config`, `sources`, `assets`, `rules`, `preservation`, `contract_report`。字段是路径字符串时相对于 `result.json` 所在输出目录。
+
+磁盘上同时写 `style_config.json` 及别名 `style_spec.json`/`style_guide.json`，`asset_mapping.json` 及别名 `asset_map.json`/`assets_map_resolved.json`；每张图记录含 `id/figure_id/name/svg/file/svg_path/png/preview/png_path/sha256/source/source_svg/source_sha256/operation/composed`，方便不同下游命名约定直接读取。若合同把 `status` 声明为枚举，`result.json.status` 会选兼容的枚举值（成功优先 `success`，否则 `ok`/`completed` 等），内部运行状态与摘要仍保持真实结果。
 
 合同识别：
 

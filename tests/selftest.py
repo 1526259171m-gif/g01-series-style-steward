@@ -351,10 +351,36 @@ def main():
         check(cfg6["typography"]["font_family"] == TYPEFACE and res6["status"] == "success", "reuse: confirmed font inherited; new figure verified", errors)
         root6 = load_svg(out6 / "figures" / "series_d.svg")
         check(any(e.get("data-asset-instance") == "sample_tube" for e in walk(root6)) and any(e.get("data-asset-instance") == "device" for e in walk(root6)) is False, "reuse: approved sample_tube icon embedded on added figure", errors)
+        # ---- spec-only addition: compose a brand-new annotated figure and apply confirmed style/rules ----
+        in7 = build_case(T / "in7", "01-03-compose", {"series_a": "inkscape", "series_b": "mpl"}, assets=True,
+                         contract={"required_fields": ["figures", "style_config", "asset_mapping", "verification", "summary"],
+                                   "status": {"type": "string", "required": True, "enum": ["ok", "partial", "needs_review"]}})
+        (in7 / "specs").mkdir()
+        spec7 = {"figure_id": "fig_d", "panel": "D", "title": "Added readout workflow",
+                 "caption": "Fig. D. Added workflow at 25 °C; n = 3.",
+                 "objects": [{"node_id": "o1", "object_type": "sample", "label": "Sample C", "asset_id": "sample_tube", "sublabel": "n = 3"},
+                             {"node_id": "o2", "object_type": "device", "label": "Incubator", "asset_id": "incubator"},
+                             {"node_id": "o3", "object_type": "device", "label": "Plate reader", "asset_id": "plate_reader"}],
+                 "connectors": [{"from": "o1", "to": "o2"}, {"from": "o2", "to": "o3"}]}
+        (in7 / "specs" / "fig_d.json").write_text(json.dumps(spec7, ensure_ascii=False, indent=2), encoding="utf-8")
+        cj7 = json.loads((in7 / "case.json").read_text(encoding="utf-8"))
+        cj7["figures"].append({"figure_id": "fig_d", "spec": "specs/fig_d.json", "operation": "add"})
+        (in7 / "case.json").write_text(json.dumps(cj7, ensure_ascii=False, indent=2), encoding="utf-8")
+        res7, out7, work7 = run_case("compose-from-spec", in7, T, errors=errors)
+        r7 = read_out(out7); m7 = read_out(out7, "asset_mapping.json")
+        d7 = next(x for x in r7["figures"] if x.get("id") == "fig_d")
+        check(d7.get("id") == "fig_d" and d7.get("composed") is True and (out7 / d7["svg"]).is_file() and (out7 / d7["png"]).is_file(), "compose: spec-only addition materialized as real SVG + PNG with metadata", errors)
+        root7 = load_svg(out7 / "figures" / "fig_d.svg")
+        nodes7 = [(e.get("data-node-id"), e.get("data-object-type")) for e in walk(root7) if e.get("data-node-id")]
+        placed7 = [e.get("data-asset-instance") for e in walk(root7) if e.get("data-asset-instance")]
+        check(nodes7 == [("o1", "sample"), ("o2", "device"), ("o3", "device")] and placed7 == ["sample_tube", "incubator", "plate_reader"], "compose: new figure carries semantic node annotations and three approved icons", errors)
+        check(len(m7["rows"]) == 8 and len([r for r in m7["rows"] if r["figure"] == "fig_d.svg"]) == 3 and r7["status"] == "ok", "compose: mapping extended by three rows; status enum honoured as ok", errors)
         # ---- style dialect / term parser / inspection smoke checks ----
         alt = parse_style({"palette": ["#0072B2", "#D55E00"], "fonts": {"family": "Arial", "sizes": {"title": 18, "body": 12}},
                            "stroke_widths": [1, 2], "radius": 6, "color_map": {"#ff0000": "#0072B2"}})
         check(alt["palette"]["categorical"] == ["#0072b2", "#d55e00"] and alt["typography"]["font_family"] == "Arial" and alt["color_map"] == {"#ff0000": "#0072b2"}, "dialect: list palette, fonts/sizes, widths, mapping parsed", errors)
+        alt2 = parse_style({"color_map": {"control": "#abcdef"}})
+        check(alt2["objects"]["types"] == {"control": "#abcdef"}, "dialect: named color_map keys become semantic object-type tokens", errors)
         tt = parse_terms_csv("variant,canonical\nLeucocyte,leukocyte\nnaïve,native\n")
         check(tt["mode"] == "explicit_alias_mapping" and len(tt["rules"]) == 2, "dialect: explicit alias columns parsed", errors)
         insp = inspect_case(str(in3), str(in3 / "case.json"))

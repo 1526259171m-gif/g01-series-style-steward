@@ -344,6 +344,24 @@ def parse_style(raw, source=None):
 
     # Aliases for color_map / direct old->new maps.
     color_map = _collect_color_maps(raw)
+    # A colour map whose keys are semantic names (not hex values) is a
+    # type->colour table, the most common way a case pins object colours.
+    for k, v in color_map.items():
+        if not re.fullmatch(r"#[0-9a-f]{6}", k or "") and _hex(v):
+            key = str(k).strip().lower()
+            if key and key not in ROLE_CANON:
+                type_colors.setdefault(key, _hex(v))
+                explicit.add("objects.types." + key)
+    for map_key in ("color_map", "colour_map", "color_mapping", "colour_mapping", "object_color_map"):
+        obj = raw.get(map_key)
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                c = _hex(v) if isinstance(v, str) else None
+                if c and not re.fullmatch(r"#[0-9a-f]{6}", str(k).strip().lower()):
+                    key = str(k).strip().lower()
+                    if key and key not in ROLE_CANON:
+                        type_colors.setdefault(key, c)
+                        explicit.add("objects.types." + key)
 
     # Choose explicit categorical colours.
     categorical = list(OrderedDict.fromkeys(categorical))
@@ -358,6 +376,17 @@ def parse_style(raw, source=None):
                 continue
             if ROLE_CANON.get(k) is None:
                 type_colors.setdefault(k, v)
+    # Explicit {"categories": {...}} / {"category_colors": {...}} maps.
+    for map_key in ("categories", "category_colors", "category_colours", "type_colors", "type_colours",
+                    "object_colors", "object_colours", "object_types", "series_types", "type_palette"):
+        obj = raw.get(map_key)
+        if not isinstance(obj, dict):
+            continue
+        for k, v in obj.items():
+            c = _hex(v) if isinstance(v, str) else None
+            if c and str(k).lower() not in ROLE_CANON:
+                type_colors.setdefault(str(k).strip().lower(), c)
+                explicit.add("objects.types." + str(k))
     if categorical:
         categorical = [c for c in OrderedDict.fromkeys(categorical) if c not in ("#ffffff", "#000000")] or categorical
     else:

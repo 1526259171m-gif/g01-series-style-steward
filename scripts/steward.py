@@ -19,11 +19,12 @@ if HERE not in sys.path:
 
 from steward_core import (
     Cascader, copy_file, fmt_num, load_svg, local, normalize_color, parse_svg_text, read_json,
-    read_text, save_svg, sha256_file, svg_text, walk, write_json, write_text,
+    read_text, save_svg, sha256_file, sha256_text, svg_text, walk, write_json, write_text,
 )
 from steward_style import normalize_asset_map, parse_style, parse_terms_csv
 from steward_unify import harmonize, infer_and_complete, _parse_viewbox, _safe_ident
 from steward_audit import original_fingerprint, verify_series
+from steward_compose import compose_svg
 
 VERSION = "1.0.0"
 
@@ -144,6 +145,45 @@ def discover(input_dir, case_path=None):
             b = os.path.basename(str(k))
             if b.lower().endswith(".svg"):
                 provisional_assets.add(b.lower())
+    def _consume_items(items, operation_default="existing"):
+        out = []
+        for it in items:
+            raw = it.get("_path") or next((it.get(k) for k in ("source_svg", "source", "svg", "file", "path", "input", "figure") if isinstance(it.get(k), str)), None)
+            if raw:
+                p = _resolve_file(raw, input_dir, case_path, all_files)
+                if not p:
+                    raise FileNotFoundError("figure listed in case is missing: %s" % raw)
+                stem = Path(p).stem
+                fid = it.get("figure_id") or it.get("id") or it.get("name") or it.get("key") or stem
+                out.append({"id": str(fid), "name": os.path.basename(p), "stem": stem, "path": p, "raw": raw,
+                            "operation": it.get("operation") or operation_default})
+                continue
+            spec_val = it.get("spec") or it.get("specification") or it.get("figure_spec")
+            if spec_val is not None:
+                spec_obj = spec_val if isinstance(spec_val, dict) else read_json(_resolve_file(spec_val, input_dir, case_path, all_files) or "", None)
+                if not isinstance(spec_obj, dict):
+                    raise FileNotFoundError("figure spec listed in case is missing or unreadable: %s" % spec_val)
+                fid = it.get("figure_id") or it.get("id") or spec_obj.get("figure_id") or spec_obj.get("id") or ("fig-%02d" % (len(out) + 1))
+                out.append({"id": str(fid), "name": re.sub(r"[^A-Za-z0-9_.-]+", "_", str(fid)) + ".svg", "stem": re.sub(r"[^A-Za-z0-9_.-]+", "_", str(fid)),
+                            "path": None, "raw": str(spec_val) if isinstance(spec_val, str) else "inline-spec",
+                            "spec_raw": spec_obj, "operation": it.get("operation") or "add", "title": spec_obj.get("title")})
+                continue
+            raise FileNotFoundError("figure listed in case has neither an SVG source nor a spec: %s" % (it.get("id") or it.get("figure_id")))
+        return out
+
+    extra_items = []
+    for k in ("add_figures", "new_figures", "added_figures", "replacements", "additions"):
+        v = case.get(k)
+        if isinstance(v, dict):
+            for kk, vv in v.items():
+                if isinstance(vv, dict):
+                    d = dict(vv); d.setdefault("figure_id", str(kk)); extra_items.append(d)
+                elif isinstance(vv, str):
+                    extra_items.append({"figure_id": str(kk), "spec": vv})
+        elif isinstance(v, list):
+            for vv in v:
+                if isinstance(vv, (dict, str)):
+                    extra_items.append(dict(vv) if isinstance(vv, dict) else {"spec": vv})
     if raw_figures is not None:
         items = []
         if isinstance(raw_figures, dict):
@@ -158,20 +198,15 @@ def discover(input_dir, case_path=None):
                     items.append({"_path": v})
                 elif isinstance(v, dict):
                     items.append(v)
-        for i, it in enumerate(items):
-            raw = it.get("_path") or next((it.get(k) for k in ("source_svg", "source", "svg", "file", "path", "input", "figure") if isinstance(it.get(k), str)), None)
-            p = _resolve_file(raw, input_dir, case_path, all_files)
-            if not p:
-                raise FileNotFoundError("figure listed in case is missing: %s" % raw)
-            stem = Path(p).stem
-            fid = it.get("figure_id") or it.get("id") or it.get("name") or it.get("key") or stem
-            figure_entries.append({"id": str(fid), "name": os.path.basename(p), "stem": stem, "path": p, "raw": raw})
+        figure_entries = _consume_items(items)
+        figure_entries += _consume_items(extra_items, "add")
     else:
         for p in svg_files:
             if os.path.basename(p).lower() in provisional_assets:
                 continue
             stem = Path(p).stem
             figure_entries.append({"id": stem, "name": os.path.basename(p), "stem": stem, "path": p, "raw": _rel(p, input_dir)})
+        figure_entries += _consume_items(extra_items, "add")
     # Stable natural ordering by input filename.
     def nat_key(e):
         return [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", e["name"])]
@@ -181,7 +216,7 @@ def discover(input_dir, case_path=None):
     names = [e["name"].lower() for e in figure_entries]
     if len(names) != len(set(names)):
         raise ValueError("duplicate figure basenames are unsupported; rename inputs uniquely")
-    fig_paths = {os.path.abspath(e["path"]) for e in figure_entries}
+    fig_paths = {os.path.abspath(e["path"]) for e in figure_entries if e.get("path")}
     asset_files = [p for p in svg_files if os.path.abspath(p) not in fig_paths and os.path.basename(p).lower() not in {e["name"].lower() for e in figure_entries}]
     return {"input_dir": input_dir, "case_path": case_path, "case": case, "all_files": all_files,
             "figures": figure_entries, "style_raw": style_raw if style_raw is not None else {},
@@ -279,16 +314,20 @@ def parse_contract(case):
         if k in case and case[k] not in (None, False):
             raw = case[k]; break
     spec["raw"] = raw
-    def add_field(name, ftype=None, required=True, value=None):
+    def add_field(name, ftype=None, required=True, value=None, enum=None):
         if not isinstance(name, str) or not name.strip():
             return
         name = name.strip()
         if name not in spec["fields"]:
             spec["fields"][name] = {"type": str(ftype).lower() if ftype else None, "required": bool(required), "value": value}
+            if isinstance(enum, list) and enum:
+                spec["fields"][name]["enum"] = list(enum)
         else:
             if ftype: spec["fields"][name]["type"] = str(ftype).lower()
             if value is not None: spec["fields"][name]["value"] = value
             if required: spec["fields"][name]["required"] = True
+            if isinstance(enum, list) and enum:
+                spec["fields"][name]["enum"] = list(enum)
     def add_file(path):
         if isinstance(path, str) and path.strip():
             p = path.strip().replace("\\", "/")
@@ -376,7 +415,7 @@ def parse_contract(case):
             if isinstance(fv, dict) and any(k in fv for k in ("type", "value", "required", "path", "file")):
                 is_req = fv.get("required", True)
                 val = fv.get("value") or fv.get("path") or fv.get("file")
-                if is_req: add_field(fk, fv.get("type"), True, val)
+                if is_req: add_field(fk, fv.get("type"), True, val, fv.get("enum"))
                 if is_req and isinstance(val, str) and (str(fv.get("type", "")).lower() in ("path", "file") or looks_file(val)):
                     add_file(val)
             elif isinstance(fv, str) and looks_file(fv):
@@ -465,10 +504,15 @@ def run_pipeline(input_dir, out_dir, work_dir, case_path=None, prior_config=None
     # Load fresh figure DOMs.
     figures = []
     for ent in disc["figures"]:
-        root = load_svg(ent["path"])
         fig = dict(ent)
+        if ent.get("path"):
+            root = load_svg(ent["path"])
+            fig["original_svg_sha256"] = sha256_file(ent["path"])
+        else:
+            root = compose_svg(ent, ent.get("spec_raw") or {}, style)
+            fig["original_svg_sha256"] = sha256_text(svg_text(root))
+            fig["composed"] = True
         fig["root"] = root
-        fig["original_svg_sha256"] = sha256_file(ent["path"])
         figures.append(fig)
 
     # Assets: normalize map against actually supplied non-figure SVG files.
@@ -548,7 +592,7 @@ def run_pipeline(input_dir, out_dir, work_dir, case_path=None, prior_config=None
         "reuse_rule": "Supply the confirmed style_config.json; prior tokens override inferred defaults. Keep asset ids and object_type annotations stable. Re-run verification on every newly generated figure.",
         "does_not_preserve": "Absolute input paths and generated timestamps are provenance, not style tokens."
     }
-    style["provenance"] = {"case_id": case_id, "inputs": [_rel(e["path"], input_dir) for e in disc["figures"]] +
+    style["provenance"] = {"case_id": case_id, "inputs": [(_rel(e["path"], input_dir) if e.get("path") else "composed:" + e["name"]) for e in disc["figures"]] +
                            ([_rel(disc["style_path"], input_dir)] if disc["style_path"] else []) +
                            ([_rel(p, input_dir) for p in disc["asset_files"]] if ctx["by_id"] else []) +
                            ([_rel(disc["terms_path"], input_dir)] if disc["terms_path"] else []),
@@ -572,6 +616,10 @@ def run_pipeline(input_dir, out_dir, work_dir, case_path=None, prior_config=None
         fig["svg_rel"] = "figures/" + fig["name"]
 
     write_json(os.path.join(out_dir, "style_config.json"), style)
+    # Stable conventional aliases make the reusable config discoverable to
+    # downstream agents regardless of which field name their brief names.
+    copy_file(os.path.join(out_dir, "style_config.json"), os.path.join(out_dir, "style_spec.json"))
+    copy_file(os.path.join(out_dir, "style_config.json"), os.path.join(out_dir, "style_guide.json"))
     changes = {"schema": "series-style-steward/changes-v1", "case_id": case_id,
                "summary": {"changed_attributes": report["summary"]["changes"], "per_figure": {k: v["changes_count"] for k, v in report["figures"].items()}},
                "figures": {k: v["changes"] for k, v in report["figures"].items()}}
@@ -598,6 +646,8 @@ def run_pipeline(input_dir, out_dir, work_dir, case_path=None, prior_config=None
                "unused_assets": sorted(set(ctx["by_id"]) - {r["asset_id"] for r in rows}),
                "how_to_reuse": "Keep asset_id stable. On a new figure annotate the semantic node <g data-object-type=... data-asset-id=...> or reuse the same node-id token; run with --prior-assets-map. The unifier embeds the approved SVG as one prefixed <symbol> and places exactly one <use data-asset-ref> inside the node's icon holder."}
     write_json(os.path.join(out_dir, "asset_mapping.json"), mapping)
+    copy_file(os.path.join(out_dir, "asset_mapping.json"), os.path.join(out_dir, "asset_map.json"))
+    copy_file(os.path.join(out_dir, "asset_mapping.json"), os.path.join(out_dir, "assets_map_resolved.json"))
 
     preserve = case.get("preserve") if isinstance(case.get("preserve"), list) else []
     verification = verify_series(figures, out_dir, style, report, png_reports, preserve=preserve)
@@ -606,8 +656,13 @@ def run_pipeline(input_dir, out_dir, work_dir, case_path=None, prior_config=None
     # Assemble contract-aware result.json.
     fig_infos = []
     for fig in figures:
-        fig_infos.append({"id": fig["id"], "name": fig["name"], "stem": fig["stem"], "svg": fig["svg_rel"], "png": fig["png_rel"],
-                          "sha256": fig["output_sha256"], "source": _rel(fig["path"], input_dir)})
+        src_label = _rel(fig["path"], input_dir) if fig.get("path") else "composed:" + fig["name"]
+        fig_infos.append({"id": fig["id"], "figure_id": fig["id"], "name": fig["name"], "stem": fig["stem"],
+                          "svg": fig["svg_rel"], "file": fig["svg_rel"], "svg_path": fig["svg_rel"],
+                          "png": fig["png_rel"], "preview": fig["png_rel"], "png_path": fig["png_rel"],
+                          "sha256": fig["output_sha256"], "source": src_label, "source_svg": src_label,
+                          "source_sha256": fig.get("original_svg_sha256"), "operation": fig.get("operation", "existing"),
+                          "composed": bool(fig.get("composed"))})
     status = "success" if verification["status"] == "pass" and not preview_errors else ("partial" if any(v.get("checks", {}).get("xml_valid") == "pass" for v in verification["figures"].values()) else "needs_review")
     config_rel, mapping_rel, verify_rel, changes_rel, report_rel = "style_config.json", "asset_mapping.json", "verification.json", "changes.json", "report.md"
     summary = _summary_text(status, figures, style, report, verification, png_reports)
@@ -688,10 +743,27 @@ def run_pipeline(input_dir, out_dir, work_dir, case_path=None, prior_config=None
             warnings.append("required contract file not mapped to generated artifact: %s" % dest_rel)
 
     unresolved = []
+    contract_status = status
+    for fname_c, fspec_c in contract["fields"].items():
+        if fname_c.split(".")[-1].lower() not in ("status", "result_status", "state"):
+            continue
+        enum_vals = [str(v) for v in (fspec_c.get("enum") or [])]
+        if not enum_vals:
+            continue
+        low = {v.lower(): v for v in enum_vals}
+        if status in enum_vals:
+            contract_status = status
+        elif status == "success":
+            contract_status = next((low[x] for x in ("ok", "success", "completed", "complete", "done", "pass") if x in low), enum_vals[0])
+        elif status == "partial":
+            contract_status = next((low[x] for x in ("partial", "incomplete", "needs_review") if x in low), enum_vals[0])
+        else:
+            contract_status = next((low[x] for x in ("needs_review", "failed", "error") if x in low), enum_vals[-1])
+        break
     result = OrderedDict()
     result["schema"] = "series-style-steward/result-v1"
     result["case_id"] = case_id
-    result["status"] = status
+    result["status"] = contract_status
     result["ok"] = status == "success"
     result["figures"] = fig_infos
     result["unified_svgs"] = [f["svg"] for f in fig_infos]
@@ -734,8 +806,8 @@ def run_pipeline(input_dir, out_dir, work_dir, case_path=None, prior_config=None
             return materialized[name]
         if f in ("case_id", "id"):
             return case_id
-        if f == "status":
-            return status
+        if f in ("status", "result_status", "state"):
+            return contract_status
         if f in ("ok", "success"):
             return status == "success"
         if f in ("figures", "final_figures", "unified_figures", "generated_artifacts", "artifacts"):

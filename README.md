@@ -12,6 +12,7 @@
 | [scripts/steward_core.py](scripts/steward_core.py) | 无第三方依赖的 SVG/XML、CSS 级联读取、颜色计算、安全 I/O |
 | [scripts/steward_style.py](scripts/steward_style.py) | 多方言参考令牌解析、素材映射、术语表语义、别名改写 |
 | [scripts/steward_unify.py](scripts/steward_unify.py) | 语义角色、配色/字体/描边统一、隔离 `<symbol>` 图标复用、变更日志 |
+| [scripts/steward_compose.py](scripts/steward_compose.py) | 仅有对象规格 JSON 的新增图稿合成：生成带 `data-node-id/data-object-type/data-asset-id` 标注的原生 SVG，再交给统一管线套用已确认规则 |
 | [scripts/steward_png.py](scripts/steward_png.py) | 可选 Pillow 预览，2× 超采样，支持本包输出的矩形/路径/圆/文字/`use` |
 | [scripts/steward_audit.py](scripts/steward_audit.py) | 重新读取落盘文件的结构、内容、令牌、素材与 PNG 核验 |
 | [tests/selftest.py](tests/selftest.py) | 原创合成夹具回归；运行时才生成图稿/PNG，结束后清理 |
@@ -54,7 +55,7 @@ PYTHONDONTWRITEBYTECODE=1 python tests/selftest.py
 SELFTEST PASS errors=0
 ```
 
-自建合成夹具的 6 次端到端运行均得到 `status=success`、`contract.ok=true`、核验失败数 0；57 条显式断言全过。各次读回检查：2 图 22 项通过；3 图 32 项通过；带 3 个给定素材及固定路径合同 22 项通过；双语参考术语表 21 项；显式别名规范化 21 项；新增图带冲突新样式仍继承旧令牌 11 项通过 + 1 项“备用素材未使用”预期 warn。详见 [SUBMISSION.md](SUBMISSION.md) 与仓库内自测代码；这些数字是自建样例，不是官方隐藏案例或平台排行榜分数。
+自建合成夹具的 7 次端到端运行均得到内部 `status=success`、`contract.ok=true`、核验失败数 0；64 条显式断言全过。各次读回检查：2 图 22 项通过；3 图 32 项通过；带 3 个给定素材及固定路径合同 22 项通过；双语参考术语表 21 项；显式别名规范化 21 项；新增图带冲突新样式仍继承旧令牌 11 项通过 + 1 项“备用素材未使用”预期 warn；仅有对象规格的新增图合成且复用旧令牌 32 项通过。详见 [SUBMISSION.md](SUBMISSION.md) 与仓库内自测代码；这些数字是自建样例，不是官方隐藏案例或平台排行榜分数。
 
 ## 已知边界
 
